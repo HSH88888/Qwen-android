@@ -1,0 +1,11 @@
+[package]
+name = "qwen35-core"
+version = "1.0.0"
+edition = "2021"
+description = "Qwen 3.5-4B 앱의 순수 Rust 두뇌 — 추적 로그(크래시 생존)·메모리 읽기·GGUF 머리말 검사. 외부 크레이트 0개."
+license = "MIT"
+publish = false
+
+[lib]
+name = "qwen35_core"
+path = "src/lib.rs"

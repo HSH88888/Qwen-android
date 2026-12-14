@@ -1,0 +1,13 @@
+<!-- 말풍선 하나 + 그 안의 점 세 개 — "폰 안에서 답하는 앱" -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1E5BD8"
+        android:pathData="M26,30h56a8,8 0 0 1 8,8v28a8,8 0 0 1 -8,8H52l-14,12v-12h-12a8,8 0 0 1 -8,-8V38a8,8 0 0 1 8,-8z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,52m-4,0a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M56,52m-4,0a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M72,52m-4,0a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+</vector>

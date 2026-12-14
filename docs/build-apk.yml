@@ -1,0 +1,198 @@
+# Qwen 3.5-4B — APK 자동 빌드
+#
+# ── 하는 일 ──────────────────────────────────────────────────────────────
+#   1) 순수 Rust 코어 시험 (`cargo test -p qwen35-core`) — 외부 크레이트 0개라 금방 끝난다
+#   2) 온디바이스 런타임 `libqwen35.so` (mistral.rs · Qwen3.5-4B · CPU · arm64) — 30~60분
+#   3) Kotlin 단위 시험 + 가상 폰(Robolectric) 화면 사진
+#   4) 서명된 release APK → Actions artifact + GitHub Release
+#
+# ── 왜 여기(ubuntu-latest)서 도나 ────────────────────────────────────────
+# mistralrs-core 한 크레이트를 rustc 가 처리할 때 2GiB 를 넘게 쓴다. 러너는 16GB 라
+# 스왑 8GB 를 얹고 돌린다. (개발 컨테이너는 프로세스당 2GiB 제한이라 불가능)
+#
+# ── 서명키 ───────────────────────────────────────────────────────────────
+# 키가 없으면 APK 를 폰에 설치할 수 없다. 이 워크플로는 세 가지 순서로 키를 얻는다.
+#   ① 저장소 비밀값 KEYSTORE_BASE64 (base64 -w0 app/qwen35.keystore)  ← 가장 확실
+#   ② Actions 캐시(qwen35-keystore-v1)에 남은 키                     ← 다음 빌드부터
+#   ③ 위가 없으면 이 자리에서 새로 만든다 → 캐시에 저장된다
+# ③으로 만든 키는 7일 넘게 빌드가 없으면 캐시가 사라져 다시 만들어질 수 있다.
+# 그때는 서명이 바뀌므로 폰에서 한 번 지우고 다시 설치해야 한다.
+# 키를 영구히 고정하려면 ①을 등록하는 것이 좋다(저장소 Settings → Secrets → Actions).
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_runtime:
+        description: "온디바이스 런타임(libqwen35.so)까지 빌드 (30~60분)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 스왑 8GB (rustc 가 2GiB 넘게 쓰는 크레이트가 있다)
+        run: |
+          sudo fallocate -l 8G /mnt/swapfile || sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=8192
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+
+      # ── 1) 순수 Rust 코어 ───────────────────────────────────────────
+      - name: 코어 시험 (추적 로그 · 메모리 · GGUF 머리말)
+        run: |
+          set -o pipefail
+          cargo test -p qwen35-core 2>&1 | tee core-test.log || {
+            grep -E "panicked|FAILED|error\[" core-test.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+
+      # ── 2) 폰용 런타임 .so ──────────────────────────────────────────
+      - name: NDK 도구 (cmake · clang — aws-lc · esaxx 빌드용)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake clang libclang-dev
+          rustup target add aarch64-linux-android
+
+      - name: 온디바이스 런타임 .so (Qwen3.5-4B · mistral.rs · CPU)
+        id: runtime
+        continue-on-error: true
+        timeout-minutes: 150
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_runtime }}
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          set -o pipefail
+          sh vlm/build-android.sh 2>&1 | tee so-build.log
+
+      - name: 런타임 결과 확인
+        run: |
+          SO=app/src/main/jniLibs/arm64-v8a/libqwen35.so
+          if [ -f "$SO" ]; then
+            echo "온디바이스 런타임: 있음 ($(wc -c < "$SO") bytes)"
+          else
+            echo "::warning::libqwen35.so 가 없습니다 — 이번 APK 는 채팅을 할 수 없습니다(화면·로그만). 로그: so-build.log"
+            tail -40 so-build.log 2>/dev/null || true
+          fi
+          ls -l app/src/main/jniLibs/arm64-v8a/ || true
+
+      # ── 3) 서명키 ───────────────────────────────────────────────────
+      - name: 서명키 캐시에서 되살리기
+        uses: actions/cache@v4
+        with:
+          path: app/qwen35.keystore
+          key: qwen35-keystore-v1
+
+      - name: 서명키 (비밀값 → 캐시 → 새로 만들기)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/qwen35.keystore
+            echo "서명키: 저장소 비밀값에서"
+          elif [ -f app/qwen35.keystore ]; then
+            echo "서명키: 캐시에서 되살렸습니다"
+          else
+            keytool -genkeypair -v -keystore app/qwen35.keystore -alias qwen35 \
+              -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass qwen352026 -keypass qwen352026 \
+              -dname "CN=Qwen 3.5-4B, OU=HSH, O=HSH, C=KR"
+            echo "서명키: 새로 만들었습니다 — 이 키가 캐시에 저장되어 다음 빌드도 같은 키로 서명합니다"
+          fi
+          ls -l app/qwen35.keystore
+
+      # ── 4) Kotlin 시험 + 화면 사진 ──────────────────────────────────
+      - name: Kotlin 단위 시험 (크래시 판정 · 문맥 예산 · 로그 내보내기 · 화면)
+        continue-on-error: true
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          set -o pipefail
+          QWEN_PREVIEW_DIR="$PWD/previews" ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee test.log || {
+            grep -E "^e: |FAILED|What went wrong|Exception" test.log | head -40 | while IFS= read -r l; do echo "::warning::$l"; done
+          }
+          ls -la previews 2>/dev/null || true
+
+      # ── 5) APK ─────────────────────────────────────────────────────
+      - name: Release APK 빌드 (서명 포함)
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          set -o pipefail
+          ./gradlew :app:assembleRelease --no-daemon 2>&1 | tee build.log || {
+            { grep -E "^e: " build.log | head -8; grep -E "What went wrong|error:" build.log | head -3; } | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+
+      - name: APK 이름 정하기
+        id: apk
+        run: |
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          OUT="Qwen35-4B-${VER}-build${{ github.run_number }}.apk"
+          SRC=app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$SRC" ]; then
+            SRC=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          fi
+          cp "$SRC" "$OUT"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          ls -l "$OUT"
+
+      - name: APK 서명 확인
+        run: |
+          APKS=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          echo "apksigner=$APKS"
+          "$APKS" verify --print-certs "${{ steps.apk.outputs.file }}" | head -20
+
+      - name: 올리기 (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwen35-apk
+          path: |
+            ${{ steps.apk.outputs.file }}
+            app/src/main/jniLibs/arm64-v8a/libqwen35.so
+            previews/*.png
+          if-no-files-found: warn
+
+      - name: GitHub Release 에 붙이기
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.apk.outputs.ver }}-build${{ github.run_number }}
+          name: Qwen 3.5-4B ${{ steps.apk.outputs.ver }} (build ${{ github.run_number }})
+          body: |
+            폰에서 아래 APK 를 눌러 받아 설치하세요. (Android 8.0 이상 · arm64)
+
+            · 폰에서 Qwen3.5-4B(Q4_K_M) + mmproj 를 이미 받아 두었다면 **다시 받지 않습니다.**
+              앱에서 그 두 파일을 고르면 파일 서술자로 바로 읽습니다(복사 없음).
+            · 상단 **[로그 내보내기]** 를 누르면 이번·직전 실행 로그와 logcat 이
+              `Download/qwen35-log-*.txt` 로 저장되고 공유 시트가 뜹니다.
+            · 모델을 올리다 앱이 강제 종료되면, 다시 켰을 때 상단에
+              「직전 크래시 감지됨 · step n/7 …」 이 뜹니다.
+          files: ${{ steps.apk.outputs.file }}
+          make_latest: true
+
+      - name: 화면 사진 Release 에 붙이기
+        if: hashFiles('previews/*.png') != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: previews
+          name: 화면 미리보기 (확인용)
+          prerelease: true
+          files: previews/*.png

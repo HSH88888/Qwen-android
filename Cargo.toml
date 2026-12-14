@@ -1,0 +1,12 @@
+[workspace]
+members = ["core"]
+# vlm/ 은 mistral.rs(Qwen3.5-4B 런타임) 준비물 — 이 컨테이너에서는 컴파일할 수 없어
+# (프로세스당 메모리 2GiB) 워크스페이스 밖에 두고 GitHub Actions 에서만 빌드한다.
+exclude = ["vlm"]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

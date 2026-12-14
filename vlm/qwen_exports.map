@@ -1,0 +1,9 @@
+/* libqwen35.so 가 밖으로 내보내는 심볼만 남긴다(나머지는 링커가 지운다).
+ * JNI 이름은 앱의 클래스 경로와 정확히 같아야 한다: com.hsh.qwen35.NativeQwen
+ */
+{
+  global:
+    Java_com_hsh_qwen35_NativeQwen_*;
+  local:
+    *;
+};

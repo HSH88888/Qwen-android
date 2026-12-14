@@ -1,0 +1,47 @@
+[package]
+name = "qwen35-vlm"
+version = "1.0.0"
+edition = "2021"
+description = "Qwen 3.5-4B 안드로이드 앱의 온디바이스 채팅 런타임(mistral.rs · CPU). 이 컨테이너에서는 컴파일할 수 없어 GitHub Actions 에서만 빌드한다."
+license = "MIT"
+publish = false
+
+[lib]
+name = "qwen35_vlm"
+crate-type = ["staticlib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+# 순수 Rust 두뇌 — 추적 로그·메모리·GGUF 머리말. 워크스페이스 밖(vlm/)에서도 path 의존은 그대로 된다.
+qwen35-core = { path = "../core" }
+
+# mistral.rs 는 features 를 명시하지 않은 기본값(default-features = false)으로 쓴다.
+#
+# `ring` 은 **절대 켜지 않는다.** 그것은 TLS 가 아니라 여러 기기로 나눠 돌리는
+# ring-allreduce 기능이고, 켜면 모델을 올릴 때 `RingConfig::load()` 가 `RING_CONFIG`
+# 환경변수를 요구하며 panic 한다(폰에는 그런 것이 없다). Diagram Brain v2.1.4 가
+# 정확히 그 자리에서 죽었다. TLS 는 rustls + aws-lc-rs 가 맡는다.
+mistralrs = { git = "https://github.com/EricLBuehler/mistral.rs", rev = "3de766de0d2742f8362eef532d76f2be354bf9aa", default-features = false }
+anyhow = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+# 안드로이드 TLS. reqwest 0.13(hf-hub 경유)이 인증서 검증을 rustls-platform-verifier 에게
+# 맡기고, 그 크레이트는 JVM·Context 를 먼저 받아 두지 않으면 검증하는 순간 panic 한다.
+# 아래 두 줄은 그 초기화를 위해서만 있다 — 버전은 rustls-platform-verifier 0.7.1 이
+# 쓰는 jni(0.22.4)와 같아야 한다(같은 Env·JObject 타입을 쓴다).
+rustls-platform-verifier = "0.7.1"
+jni = "0.22"
+
+# 폰에서는 CPU 만 쓴다 — GPU 기능(cuda/metal/flash-attn)을 켜지 않는다.
+#
+# panic = "unwind" 는 **필수**다. abort 빌드에서는 Rust 가 panic 하는 순간 프로세스를
+# 끝내 버려서(안드로이드에서는 "앱이 튕김") Kotlin 이 오류 문장을 받을 기회조차 없다.
+# unwind 여야 catch_unwind 가 잡아 코드 -4 + 문장으로 돌려줄 수 있다.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+debug = false
+panic = "unwind"

@@ -1,0 +1,28 @@
+# Rust
+/target/
+/build-tmp/
+/build/
+.vlm-target/
+
+# Android
+/app/build/
+/.gradle/
+/local.properties
+*.iml
+.idea/
+
+# 서명키는 저장소에 올리지 않는다 — 자동 빌드는 비밀값(KEYSTORE_BASE64) 또는
+# Actions 캐시에서 되살린다(.github/workflows/build-apk.yml 참고)
+*.keystore
+*.jks
+
+# 48MB 짜리 런타임 — 저장소에 두지 않고 GitHub Actions 가 매 빌드마다 vlm/ 에서 만든다
+/app/src/main/jniLibs/arm64-v8a/libqwen35.so
+
+# 시험 임시
+/build/robolectric/
+/build/tmp-test/
+/previews/
+
+# HOME 미설정 시 Java 가 만드는 임시 폴더
+/\?/

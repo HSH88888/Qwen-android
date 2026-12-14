@@ -1,0 +1,9 @@
+<resources>
+    <!-- Compose 가 화면 전체를 그린다 — 시스템 액션바는 없다. 상태바만 앱 배경에 맞춘다. -->
+    <style name="Theme.Qwen35" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#F5F6F9</item>
+    </style>
+</resources>
