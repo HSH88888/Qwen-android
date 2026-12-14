@@ -254,14 +254,19 @@ static TLS_INIT: AtomicI32 = AtomicI32::new(0);
 
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub extern "C" fn q35_init_android(env: *mut std::ffi::c_void, context: *mut std::ffi::c_void) -> i32 {
+pub extern "C" fn q35_init_android(
+    env: *mut std::ffi::c_void,
+    context: *mut std::ffi::c_void,
+) -> i32 {
     install_panic_hook();
     let prev = TLS_INIT.load(Ordering::SeqCst);
     if prev != 0 {
         return if prev > 0 { 0 } else { -1 };
     }
-    let rc = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init_android_tls(env, context)))
-        .unwrap_or(-1);
+    let rc = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        init_android_tls(env, context)
+    }))
+    .unwrap_or(-1);
     TLS_INIT.store(if rc == 0 { 1 } else { -1 }, Ordering::SeqCst);
     rc
 }
@@ -295,7 +300,10 @@ fn init_android_tls(env: *mut std::ffi::c_void, context: *mut std::ffi::c_void) 
 
 #[cfg(not(target_os = "android"))]
 #[no_mangle]
-pub extern "C" fn q35_init_android(_env: *mut std::ffi::c_void, _context: *mut std::ffi::c_void) -> i32 {
+pub extern "C" fn q35_init_android(
+    _env: *mut std::ffi::c_void,
+    _context: *mut std::ffi::c_void,
+) -> i32 {
     0
 }
 
@@ -345,8 +353,9 @@ fn link_and_check(src: &str, stage: &Path, name: &str) -> Result<Value, String> 
         .map_err(|e| format!("{name}: 링크를 만들지 못했습니다({}): {e}", dest.display()))?;
 
     // ── 링크를 통해 **다시** 확인 — 이 검사가 통과해야 mistral.rs 도 읽는다 ──
-    let via = std::fs::metadata(&dest)
-        .map_err(|e| format!("{name}: 링크를 따라가지 못했습니다: {e} — 앱 저장소로 복사가 필요합니다"))?;
+    let via = std::fs::metadata(&dest).map_err(|e| {
+        format!("{name}: 링크를 따라가지 못했습니다: {e} — 앱 저장소로 복사가 필요합니다")
+    })?;
     if via.len() != size {
         return Err(format!(
             "{name}: 링크를 통한 크기가 다릅니다({} vs {size}) — 앱 저장소로 복사가 필요합니다",
@@ -387,16 +396,16 @@ fn display_name(src: &str) -> String {
 pub fn stage(src_a: &str, src_b: &str, stage_dir: &str) -> String {
     install_panic_hook();
     if let Some(t) = tracer() {
-        t.begin(
-            "stage",
-            &format!("a={src_a} · b={src_b} · dir={stage_dir}"),
-        );
+        t.begin("stage", &format!("a={src_a} · b={src_b} · dir={stage_dir}"));
     }
     let stage = PathBuf::from(stage_dir);
     let mut result = json!({ "ok": false, "dir": stage_dir, "files": [], "err": "" });
 
     if let Err(e) = std::fs::create_dir_all(&stage) {
-        let msg = format!("앱 저장소 폴더를 만들지 못했습니다({}): {e}", stage.display());
+        let msg = format!(
+            "앱 저장소 폴더를 만들지 못했습니다({}): {e}",
+            stage.display()
+        );
         log(&format!("end stage FAIL · {msg}"));
         result["err"] = json!(msg);
         return result.to_string();
@@ -415,14 +424,20 @@ pub fn stage(src_a: &str, src_b: &str, stage_dir: &str) -> String {
     for src in [src_a, src_b] {
         let name = display_name(src);
         let size = std::fs::metadata(src).map(|m| m.len()).unwrap_or(0);
-        log(&format!("stage source · {name} · {} · {src}", bytes_human(size)));
+        log(&format!(
+            "stage source · {name} · {} · {src}",
+            bytes_human(size)
+        ));
         named.push((name, size));
     }
     let paired = match gguf::pair_files(named.clone()) {
         Ok(p) => p,
         Err(e) => {
             log(&format!("end stage FAIL · {e}"));
-            result["err"] = json!(format!("{e} ({:?})", named.iter().map(|(n, _)| n).collect::<Vec<_>>()));
+            result["err"] = json!(format!(
+                "{e} ({:?})",
+                named.iter().map(|(n, _)| n).collect::<Vec<_>>()
+            ));
             return result.to_string();
         }
     };
@@ -438,7 +453,9 @@ pub fn stage(src_a: &str, src_b: &str, stage_dir: &str) -> String {
     let ((model_name, _), (mmproj_name, _)) = paired;
     let model_src = src_of(&model_name);
     let mmproj_src = src_of(&mmproj_name);
-    log(&format!("stage pair · model={model_name} · mmproj={mmproj_name}"));
+    log(&format!(
+        "stage pair · model={model_name} · mmproj={mmproj_name}"
+    ));
 
     let model = link_and_check(&model_src, &stage, MODEL_FILE);
     let mmproj = link_and_check(&mmproj_src, &stage, MMPROJ_FILE);
@@ -466,7 +483,13 @@ pub fn stage(src_a: &str, src_b: &str, stage_dir: &str) -> String {
             ));
             files.push(v);
         }
-        Err(e) => err = if err.is_empty() { e } else { format!("{err} / {e}") },
+        Err(e) => {
+            err = if err.is_empty() {
+                e
+            } else {
+                format!("{err} / {e}")
+            }
+        }
     }
     result["files"] = json!(files);
 
@@ -509,13 +532,7 @@ fn panic_error() -> String {
 /// 로그에 남길 단계 이름 — 앱 화면과 로그가 같은 말을 쓴다.
 pub fn step_names() -> [&'static str; 7] {
     [
-        "config",
-        "files",
-        "env",
-        "tls",
-        "runtime",
-        "builder",
-        "ready",
+        "config", "files", "env", "tls", "runtime", "builder", "ready",
     ]
 }
 
@@ -589,9 +606,16 @@ fn load_inner(dir: &str, ctx: usize, edge: u32) -> Result<(), String> {
     let t0 = Instant::now();
 
     // 1/7 — 요청 값. 여기서부터 모든 값이 로그에 남는다(나중에 같은 조건을 재현할 수 있게).
-    set_step(1, "config", &format!("ctx {ctx} · maxEdge {edge} · cpu · {RUNTIME_TAG}"));
+    set_step(
+        1,
+        "config",
+        &format!("ctx {ctx} · maxEdge {edge} · cpu · {RUNTIME_TAG}"),
+    );
     if let Some(t) = tracer() {
-        t.rs(&format!("threads: {:?}", std::thread::available_parallelism().map(|n| n.get())));
+        t.rs(&format!(
+            "threads: {:?}",
+            std::thread::available_parallelism().map(|n| n.get())
+        ));
     }
 
     // 2/7 — 파일. 링크 폴더에 두 파일이 실제로 있고, GGUF 머리말이 맞는지 **다시** 본다.
@@ -665,9 +689,17 @@ fn load_inner(dir: &str, ctx: usize, edge: u32) -> Result<(), String> {
     // 7/7 — 준비됨.
     *lock_or_recover(runtime_slot()) = Some(Runtime { model, rt });
     set_phase(2);
-    set_step(7, "ready", &format!("총 {:.1}초", t0.elapsed().as_secs_f32()));
+    set_step(
+        7,
+        "ready",
+        &format!("총 {:.1}초", t0.elapsed().as_secs_f32()),
+    );
     if let Some(t) = tracer() {
-        t.end("load", true, &format!("{:.1}초", t0.elapsed().as_secs_f32()));
+        t.end(
+            "load",
+            true,
+            &format!("{:.1}초", t0.elapsed().as_secs_f32()),
+        );
     }
     log_mem("mem when ready");
     Ok(())
@@ -753,14 +785,19 @@ pub fn chat(rgba: Option<&[u8]>, w: usize, h: usize, turns_json: &str) -> Result
                 "{}마디 · {}자 · 사진 {} · maxNew {max_new}",
                 turns.len(),
                 turns.iter().map(|x| x.text.chars().count()).sum::<usize>(),
-                if rgba.is_some() { format!("{w}x{h}") } else { "없음".to_string() }
+                if rgba.is_some() {
+                    format!("{w}x{h}")
+                } else {
+                    "없음".to_string()
+                }
             ),
         );
     }
     let started = Instant::now();
 
     if PHASE.load(Ordering::SeqCst) != 2 {
-        let msg = "모델이 아직 준비되지 않았습니다 — 「모델 올리기」를 먼저 눌러 주세요".to_string();
+        let msg =
+            "모델이 아직 준비되지 않았습니다 — 「모델 올리기」를 먼저 눌러 주세요".to_string();
         log(&format!("end ask FAIL · {msg}"));
         return Err(msg);
     }
@@ -949,11 +986,13 @@ pub extern "C" fn q35_stage(
 #[no_mangle]
 pub extern "C" fn q35_load(dir: *const c_char, ctx: i32, edge: i32) -> i32 {
     let ctx = if ctx <= 0 { CTX_DEFAULT } else { ctx as usize };
-    let edge = if edge <= 0 { MAX_EDGE_DEFAULT } else { edge as u32 };
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        load(cstr(dir), ctx, edge)
-    }))
-    .unwrap_or(RC_PANIC)
+    let edge = if edge <= 0 {
+        MAX_EDGE_DEFAULT
+    } else {
+        edge as u32
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load(cstr(dir), ctx, edge)))
+        .unwrap_or(RC_PANIC)
 }
 
 #[no_mangle]
@@ -1009,7 +1048,8 @@ pub extern "C" fn q35_free(ptr: *mut u8, len: i32) {
 pub extern "C" fn q35_tag() -> *const c_char {
     // 정적 문자열 — 해제하지 않는다
     static TAG: OnceLock<CString> = OnceLock::new();
-    TAG.get_or_init(|| CString::new(RUNTIME_TAG).unwrap()).as_ptr()
+    TAG.get_or_init(|| CString::new(RUNTIME_TAG).unwrap())
+        .as_ptr()
 }
 
 #[cfg(test)]

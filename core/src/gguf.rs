@@ -34,7 +34,10 @@ pub struct Head {
 impl Head {
     /// 로그에 그대로 쓰는 한 마디 — `GGUF v3 · 텐서 1234 · 메타 40`.
     pub fn summary(&self) -> String {
-        format!("GGUF v{} · 텐서 {} · 메타 {}", self.version, self.tensors, self.kvs)
+        format!(
+            "GGUF v{} · 텐서 {} · 메타 {}",
+            self.version, self.tensors, self.kvs
+        )
     }
 }
 

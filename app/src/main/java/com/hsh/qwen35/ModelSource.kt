@@ -46,15 +46,20 @@ object ModelSource {
         val sizeText: String get() = Format.bytes(size)
     }
 
-    /** 고른 두 파일. 앱 저장소에 복사해 둔 것이 있으면 그것을 먼저 쓴다. */
+    /**
+     * 고른 두 파일. **사용자가 마지막으로 고른 것(SAF)** 이 먼저다.
+     *
+     * 앱 저장소 사본은 그 다음이다 — 사본을 만들면 [copyIntoAppStorage] 가 SAF 기억을
+     * 지우므로(스트림이라 다시 시도해도 안 되기 때문) 그때부터 사본이 잡힌다.
+     */
     fun picked(ctx: Context): List<Picked> {
-        val appCopy = appStoragePicked(ctx)
-        if (appCopy.size == 2) return appCopy
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return listOfNotNull(
+        val saf = listOfNotNull(
             prefs.getString(KEY_A, null)?.let { describe(ctx, Uri.parse(it)) },
             prefs.getString(KEY_B, null)?.let { describe(ctx, Uri.parse(it)) },
         )
+        if (saf.size == 2) return saf
+        return appStoragePicked(ctx)
     }
 
     /** SAF 로 고른 URI 두 개를 기억한다(앱을 다시 켜도 유지). */
@@ -222,6 +227,9 @@ object ModelSource {
             }
             out.add(Picked(Uri.fromFile(target), target.name, target.length(), fromAppStorage = true))
         }
+        // 사본을 만들었으니 SAF 기억은 지운다 — 스트림이라 다시 시도해도 안 되고,
+        // 지우지 않으면 다음에 고른 파일과 사본이 뒤섞인다.
+        forget(ctx)
         return Result.success(out)
     }
 }

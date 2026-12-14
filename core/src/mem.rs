@@ -27,10 +27,7 @@ pub struct SelfStatus {
 
 /// `MemTotal:       11617236 kB` 같은 줄에서 숫자만 뽑는다.
 fn field_kb(line: &str) -> Option<u64> {
-    line.split_whitespace()
-        .nth(1)?
-        .parse::<u64>()
-        .ok()
+    line.split_whitespace().nth(1)?.parse::<u64>().ok()
 }
 
 impl MemInfo {
@@ -161,10 +158,7 @@ Threads:\t34
         assert_eq!(m.total_kb, 11_617_236);
         assert_eq!(m.free_kb, 120_332);
         assert_eq!(m.available_kb, 3_186_472);
-        assert_eq!(
-            m.summary(),
-            "MemAvailable 3111MB / 11344MB · MemFree 117MB"
-        );
+        assert_eq!(m.summary(), "MemAvailable 3111MB / 11344MB · MemFree 117MB");
     }
 
     #[test]
@@ -180,7 +174,10 @@ Threads:\t34
         assert_eq!(s.vm_size_kb, 4_399_210);
         assert_eq!(s.vm_hwm_kb, 256_012);
         assert_eq!(s.threads, 34);
-        assert_eq!(s.summary(), "VmRSS 205MB · VmSize 4.50GB · 최대 250MB · 스레드 34");
+        assert_eq!(
+            s.summary(),
+            "VmRSS 205MB · VmSize 4.50GB · 최대 250MB · 스레드 34"
+        );
     }
 
     #[test]
