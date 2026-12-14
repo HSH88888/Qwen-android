@@ -4,12 +4,24 @@
 
 ## 2026-12-15 · v1.0.0 ( 첫 빌드 )
 
+### 빌드 환경 메모
+
+개발 컨테이너는 프로세스당 데이터 메모리 하드리밋이 2GiB 로 고정되어 있어
+(`RLIMIT_DATA`, 올릴 수 없음) `mistralrs` 를 컴파일할 수 없습니다. 그래서 런타임 `.so` 는
+GitHub Actions 에서만 만들어집니다. 코어 시험·Kotlin 시험·`assembleRelease`(R8 포함)는
+로컬에서 실제로 돌았습니다.
+
+이 저장소의 첫 커밋은 자동화 토큰에 `workflows` 권한이 없어
+`.github/workflows/build-apk.yml` 을 푸시할 수 없었습니다(거부: *without `workflows` permission*).
+그래서 워크플로는 `docs/build-apk.yml` 로 두었고, 저장소 웹에서 한 번 붙여 넣어야 합니다.
+
 | 항목 | 결과 | 근거 |
 |---|---|---|
 | 순수 Rust 코어 시험 (22개) | 통과 | `cargo test -p qwen35-core` |
-| Kotlin 단위 시험 (크래시 판정 · 문맥 예산 · 로그 내보내기 · 표기) | 통과 | `./gradlew :app:testDebugUnitTest` |
+| Kotlin 단위 시험 (37개 — 크래시 판정·문맥 예산·로그 내보내기·표기·앱 배선) | 통과 | `./gradlew :app:testDebugUnitTest` |
 | 화면 렌더 (미로드/준비됨/올리는 중/크래시 감지/실패/긴 대화) | 통과 | `previews/*.png` (Robolectric) |
-| 런타임 `.so` 빌드 | 이 문서를 처음 쓸 때 미확인 | GitHub Actions `so-build.log` |
+| release APK 빌드 (R8·proguard·리소스 축소) | 통과 | `./gradlew :app:assembleRelease` (런타임 .so 없이 1.0MB) |
+| 런타임 `.so` 빌드 | 미확인 | GitHub Actions `so-build.log` |
 | 4B 모델 올리기 (실기기) | **미시험** | — |
 | 사진 1장 질문 (실기기) | **미시험** | — |
 | `[로그 내보내기]` → `Download/` 저장 + 공유 시트 (실기기) | **미시험** | — |
